@@ -1,0 +1,22 @@
+[project]
+name = "hardware-whisperer"
+version = "0.1.0"
+description = "Tiny NanoGPT persona model that answers any prompt as fake 8086 assembly with a comment gloss on every line"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.4",
+    "tokenizers>=0.20",
+    "datasets>=3.0",
+]
+
+[project.optional-dependencies]
+demo = ["gradio>=4.0"]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["hardware_whisperer", "hardware_whisperer.data"]
