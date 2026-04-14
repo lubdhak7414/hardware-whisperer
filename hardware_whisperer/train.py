@@ -3,7 +3,8 @@
 Line-level train/val split (a flat-tensor split would leak across example
 boundaries), per-example windows with padding targets masked to -1, best-val
 checkpointing, early stop. fp16 autocast + GradScaler on cuda (T4/P100 lack
-bf16), warmup + cosine lr, grad clip 1.0, opt-in --compile with eager fallback.
+bf16), warmup + cosine lr, grad clip 1.0, opt-in --compile with eager fallback,
+--resume across sessions.
 """
 
 from __future__ import annotations
@@ -140,6 +141,7 @@ def main() -> None:
     parser.add_argument("--log-every", type=int, default=50)
     parser.add_argument("--device", default=None, help="cpu, cuda, or mps (auto-detected if omitted)")
     parser.add_argument("--compile", action="store_true", help="torch.compile the model (falls back to eager on failure)")
+    parser.add_argument("--resume", action="store_true", help="resume model/optimizer/step from --out if it exists")
     args = parser.parse_args()
 
     device = args.device or (
@@ -166,6 +168,16 @@ def main() -> None:
 
     start_step = 0
     best_val = float("inf")
+    if args.resume and os.path.exists(args.out):
+        ckpt = torch.load(args.out, map_location=device, weights_only=False)
+        model.load_state_dict(ckpt["model"])
+        if "optimizer" in ckpt:
+            optimizer.load_state_dict(ckpt["optimizer"])
+        if "scaler" in ckpt and ckpt["scaler"] is not None:
+            scaler.load_state_dict(ckpt["scaler"])
+        start_step = ckpt.get("step", 0)
+        best_val = ckpt.get("best_val", float("inf"))
+        print(f"resumed from {args.out} at step {start_step}  best_val={best_val:.4f}")
 
     train_model = maybe_compile(model, args.compile)
 
