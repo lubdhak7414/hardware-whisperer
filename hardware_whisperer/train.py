@@ -190,6 +190,8 @@ def main() -> None:
     )
 
     def save_checkpoint(step: int, best_val: float) -> None:
+        # tokenizer rides in the checkpoint: a rebuilt tokenizer.json can reorder
+        # ids and garble every decode, so the file alone is not trustworthy
         torch.save(
             {
                 "config": model.config,
@@ -198,6 +200,8 @@ def main() -> None:
                 "scaler": scaler.state_dict() if device == "cuda" else None,
                 "step": step,
                 "best_val": best_val,
+                "tokenizer": tokenizer.to_str(),
+                "tokenizer_path": os.path.abspath(args.tokenizer),
             },
             args.out,
         )

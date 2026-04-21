@@ -4,7 +4,11 @@ import torch
 
 from hardware_whisperer.data.transform import generate_corpus
 from hardware_whisperer.model import GPT, GPTConfig
-from hardware_whisperer.sample import sample_response, validate_tokenizer_for_model
+from hardware_whisperer.sample import (
+    load_checkpoint_and_tokenizer,
+    sample_response,
+    validate_tokenizer_for_model,
+)
 from hardware_whisperer.tokenizer import train_tokenizer
 from hardware_whisperer.train import get_batch, lr_at_step, main as train_main
 
@@ -128,3 +132,62 @@ def test_sample_response_after_smoke_training_is_nonempty_and_plumbing_works(tmp
 
     response = sample_response(model, tokenizer, "How do I make a cup of tea?", "cpu", temperature=0.8, max_new_tokens=40)
     assert isinstance(response, str)
+
+
+def test_checkpoint_is_self_contained(tmp_path, monkeypatch):
+    """Checkpoint alone must be enough to sample, no tokenizer file."""
+    corpus, tokenizer_path = _build_tiny_corpus_and_tokenizer(tmp_path)
+    checkpoint = tmp_path / "model.pt"
+    monkeypatch.setattr(sys, "argv", [
+        "train.py",
+        "--corpus", str(corpus),
+        "--tokenizer", str(tokenizer_path),
+        "--steps", "10",
+        "--batch-size", "8",
+        "--eval-every", "5",
+        "--log-every", "10",
+        "--val-frac", "0.1",
+        "--patience", "0",
+        "--device", "cpu",
+        "--out", str(checkpoint),
+    ])
+    train_main()
+    tokenizer_path.unlink()  # checkpoint must suffice on its own
+
+    model, tokenizer = load_checkpoint_and_tokenizer(str(checkpoint), None, "cpu")
+    response = sample_response(model, tokenizer, "What is a stack?", "cpu", max_new_tokens=20)
+    assert isinstance(response, str)
+
+
+def test_mismatched_tokenizer_file_is_rejected(tmp_path, monkeypatch):
+    """Tokenizer file disagreeing with the embedded one must be refused."""
+    corpus, tokenizer_path = _build_tiny_corpus_and_tokenizer(tmp_path)
+    checkpoint = tmp_path / "model.pt"
+    monkeypatch.setattr(sys, "argv", [
+        "train.py",
+        "--corpus", str(corpus),
+        "--tokenizer", str(tokenizer_path),
+        "--steps", "10",
+        "--batch-size", "8",
+        "--eval-every", "5",
+        "--log-every", "10",
+        "--val-frac", "0.1",
+        "--patience", "0",
+        "--device", "cpu",
+        "--out", str(checkpoint),
+    ])
+    train_main()
+
+    # same corpus, different vocab size -> different token/id mapping
+    other_path = tmp_path / "other_tokenizer.json"
+    train_tokenizer(str(corpus), vocab_size=400).save(str(other_path))
+    try:
+        load_checkpoint_and_tokenizer(str(checkpoint), str(other_path), "cpu")
+    except ValueError as exc:
+        assert "does not match" in str(exc)
+    else:
+        raise AssertionError("expected ValueError on mismatched tokenizer file")
+
+    # matching file still accepted
+    model, tokenizer = load_checkpoint_and_tokenizer(str(checkpoint), str(tokenizer_path), "cpu")
+    assert tokenizer.get_vocab_size() == model.config.vocab_size
