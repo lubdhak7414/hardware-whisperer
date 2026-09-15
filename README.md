@@ -58,6 +58,8 @@ python -m hardware_whisperer
 
 A green-on-black CRT terminal opens at `localhost:7860`. Type a prompt, press RUN.
 
+![Hardware Whisperer demo](docs/demo.png)
+
 ## Layout
 
 ```
