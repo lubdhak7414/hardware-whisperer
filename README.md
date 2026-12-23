@@ -18,7 +18,7 @@ Assembly turns out to be a great target for a very small model. The opcode vocab
 1. `data/transform.py` rewrites plain English into pseudo-assembly. Verbs map to opcodes (`go` becomes `JMP`, `check` becomes `CMP`, `stop` becomes `HLT`), nouns get registers assigned in order of appearance, and every line keeps its source clause as a `;` gloss. Runs fully offline from a built-in prompt bank, or pulls real story openings from TinyStories with `--tinystories`.
 2. `data/validate.py` checks every corpus line against an 8086 opcode and register whitelist. Unknown opcode, bad operand, or a missing gloss all fail hard before any GPU time is spent.
 3. A byte-level BPE tokenizer (8k vocab) keeps hex literals, `[BX+SI]` operands, and labels intact through encode/decode.
-4. A decoder-only transformer (6 layers, 6 heads, 384 wide, about 14M params) trains on `<|prompt|> ... <|response|> ... <|end|>` strings with a line-level train/val split, best-val checkpointing, and early stopping.
+4. A decoder-only transformer (6 layers, 6 heads, 384 wide, about 14M params) trains on `<|prompt|> ... <|response|> ... <|end|>` strings with a train/val split by prompt, best-val checkpointing, and early stopping.
 
 Checkpoints embed their own tokenizer, so `checkpoints/model.pt` is the only file you need to sample from a trained model.
 
