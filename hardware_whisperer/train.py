@@ -179,6 +179,12 @@ def main() -> None:
     best_val = float("inf")
     if args.resume and os.path.exists(args.out):
         ckpt = torch.load(args.out, map_location=device, weights_only=False)
+        saved = ckpt.get("tokenizer")
+        if saved and Tokenizer.from_str(saved).get_vocab() != tokenizer.get_vocab():
+            raise SystemExit(
+                f"tokenizer {args.tokenizer} differs from the one saved in {args.out}; "
+                "pass the original tokenizer, or start a new run without --resume"
+            )
         model.load_state_dict(ckpt["model"])
         if "optimizer" in ckpt:
             optimizer.load_state_dict(ckpt["optimizer"])
