@@ -299,7 +299,7 @@ def _find_number(clause: str) -> int | None:
             return NUMBER_WORDS[word.lower()]
     digits = re.findall(r"\d+", clause)
     if digits:
-        return int(digits[0]) % 256
+        return int(digits[0]) % 65536  # registers are 16-bit
     return None
 
 

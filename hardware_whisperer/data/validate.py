@@ -16,10 +16,13 @@ from hardware_whisperer.data.transform import (
     JUMP_OPCODES,
     LINE_SEP,
     LOOP_OPCODES,
+    ONE_OPERAND_OPCODES,
     OPCODES,
     PROMPT_TOKEN,
     REGISTERS,
     RESPONSE_TOKEN,
+    TWO_OPERAND_OPCODES,
+    ZERO_OPERAND_OPCODES,
 )
 
 FORMAT_RE = re.compile(
@@ -37,6 +40,12 @@ INSTR_RE = re.compile(
 HEX_RE = re.compile(r"^0x[0-9A-Fa-f]+$")
 DEC_RE = re.compile(r"^\d+$")
 LABEL_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+# these write to their first operand, so it cannot be an immediate
+WRITES_FIRST_OPERAND = {
+    "MOV", "ADD", "SUB", "AND", "OR", "XOR", "SHL", "SHR", "SAL", "SAR", "ROL",
+    "ROR", "RCL", "RCR", "LEA", "LDS", "LES", "XCHG", "POP", "INC", "DEC", "NOT", "NEG",
+}
 
 # match LABEL_RE but are never valid operands
 RESERVED_NON_OPERANDS = {"FLAGS"}
@@ -109,15 +118,34 @@ def validate_instruction_line(line: str, line_no: int, instr_no: int) -> list[st
         errors.append(f"{line_no}: missing comment gloss in instruction {instr_no}")
 
     operands_text = m.group("operands")
-    if operands_text:
-        operands = [op.strip() for op in operands_text.split(",")]
-        for operand in operands:
-            if not _valid_operand(operand, opcode):
-                errors.append(
-                    f"{line_no}: invalid operand {operand!r} in instruction {instr_no}"
-                )
-    elif opcode in JUMP_OPCODES or opcode in LOOP_OPCODES or opcode == "CALL":
+    operands = [op.strip() for op in operands_text.split(",")] if operands_text else []
+    for operand in operands:
+        if not _valid_operand(operand, opcode):
+            errors.append(
+                f"{line_no}: invalid operand {operand!r} in instruction {instr_no}"
+            )
+
+    if not operands and (opcode in JUMP_OPCODES or opcode in LOOP_OPCODES or opcode == "CALL"):
         errors.append(f"{line_no}: {opcode} in instruction {instr_no} is missing a target operand")
+    elif opcode in OPCODES:
+        expected = (
+            0 if opcode in ZERO_OPERAND_OPCODES
+            else 1 if opcode in ONE_OPERAND_OPCODES
+            else 2 if opcode in TWO_OPERAND_OPCODES
+            else None
+        )
+        if len(operands) != expected:
+            errors.append(
+                f"{line_no}: {opcode} takes {expected} operand(s), got {len(operands)} "
+                f"in instruction {instr_no}"
+            )
+        elif opcode in WRITES_FIRST_OPERAND and (
+            HEX_RE.match(operands[0]) or DEC_RE.match(operands[0])
+        ):
+            errors.append(
+                f"{line_no}: {opcode} cannot write to immediate {operands[0]!r} "
+                f"in instruction {instr_no}"
+            )
 
     return errors
 
