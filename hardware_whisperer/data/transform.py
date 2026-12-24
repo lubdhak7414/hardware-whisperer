@@ -299,7 +299,7 @@ def _find_number(clause: str) -> int | None:
             return NUMBER_WORDS[word.lower()]
     digits = re.findall(r"\d+", clause)
     if digits:
-        return int(digits[0]) % 256
+        return int(digits[0]) % 65536  # registers are 16-bit
     return None
 
 
@@ -324,7 +324,8 @@ def _build_line(
         keyword = nouns[0] if nouns else clause.split()[0] if clause.split() else "STEP"
         operand_str = " " + _make_label(keyword, opcode)
     elif opcode == "INT":
-        operand_str = " " + immediate
+        # interrupt vectors are 8-bit
+        operand_str = f" 0x{number % 256:X}" if number is not None else " " + immediate
     elif opcode in ONE_OPERAND_OPCODES:
         dest = assigner.assign(nouns[0]) if nouns else rng.choice(GP_REGISTER_POOL)
         operand_str = " " + dest

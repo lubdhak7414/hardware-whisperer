@@ -1,7 +1,6 @@
 """Training loop, built to survive capped Kaggle/Colab GPU sessions.
 
-Line-level train/val split (a flat-tensor split would leak across example
-boundaries), per-example windows with padding targets masked to -1, best-val
+Prompt-level train/val split (repeated prompts stay on one side), per-example windows with padding targets masked to -1, best-val
 checkpointing, early stop. fp16 autocast + GradScaler on cuda (T4/P100 lack
 bf16), warmup + cosine lr, grad clip 1.0, opt-in --compile with eager fallback,
 --resume across sessions.
@@ -25,12 +24,22 @@ from hardware_whisperer.model import GPT, GPTConfig
 def load_split_corpus(
     corpus_path: str, tokenizer: Tokenizer, val_frac: float, seed: int
 ) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
-    """Tokenize the corpus into per-example tensors, split by whole lines."""
+    """Tokenize the corpus into per-example tensors, split by prompt."""
     with open(corpus_path) as f:
         lines = [line for line in f if line.strip()]
-    random.Random(seed).shuffle(lines)
+    # the corpus repeats prompts, so hold out whole prompts, not single lines
+    groups: dict[str, list[str]] = {}
+    for line in lines:
+        groups.setdefault(line.split("<|response|>", 1)[0], []).append(line)
+    shuffled = list(groups.values())
+    random.Random(seed).shuffle(shuffled)
     n_val = max(1, int(len(lines) * val_frac)) if val_frac > 0 else 0
-    val_lines, train_lines = lines[:n_val], lines[n_val:]
+    val_lines: list[str] = []
+    train_lines: list[str] = []
+    for i, group in enumerate(shuffled):
+        # the last group always trains, so a single-prompt corpus still works
+        hold_out = len(val_lines) < n_val and i < len(shuffled) - 1
+        (val_lines if hold_out else train_lines).extend(group)
 
     def encode_lines(chunk: list[str]) -> list[torch.Tensor]:
         return [torch.tensor(tokenizer.encode(line).ids, dtype=torch.long) for line in chunk]
@@ -170,6 +179,12 @@ def main() -> None:
     best_val = float("inf")
     if args.resume and os.path.exists(args.out):
         ckpt = torch.load(args.out, map_location=device, weights_only=False)
+        saved = ckpt.get("tokenizer")
+        if saved and Tokenizer.from_str(saved).get_vocab() != tokenizer.get_vocab():
+            raise SystemExit(
+                f"tokenizer {args.tokenizer} differs from the one saved in {args.out}; "
+                "pass the original tokenizer, or start a new run without --resume"
+            )
         model.load_state_dict(ckpt["model"])
         if "optimizer" in ckpt:
             optimizer.load_state_dict(ckpt["optimizer"])
